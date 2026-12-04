@@ -1,0 +1,54 @@
+{
+  "name": "dsh-memory-archivist",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "QQ 群会话归档（针对 dsh-qqbot 与 dsh-plugin-memory 优化）：群被踢/解散前先把 T0 原文与群页摘要落进记忆库，再删会话；同时负责 node_modules 补丁的启动自愈。",
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-qqbot",
+    "dsh-plugin-memory",
+    "memory",
+    "qqbot",
+    "qq-group",
+    "archive"
+  ],
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/haidao128/dsh-plugin-.git"
+  },
+  "homepage": "https://github.com/haidao128/dsh-plugin-#readme",
+  "bugs": {
+    "url": "https://github.com/haidao128/dsh-plugin-/issues"
+  },
+  "author": "ghaidao128"
+}

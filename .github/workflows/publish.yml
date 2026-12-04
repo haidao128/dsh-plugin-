@@ -1,0 +1,25 @@
+name: publish
+
+# 发布到 npm：打 tag（v0.1.0）后由 GitHub Actions 跑 npm publish。
+# 需要在仓库 Secrets 里配 NPM_TOKEN（Automation token，仅 publish 权限）。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
