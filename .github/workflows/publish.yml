@@ -4,6 +4,7 @@ name: publish
 # 需要在仓库 Secrets 里配 NPM_TOKEN（Automation token，仅 publish 权限）。
 # 注意：本仓库是 SHA-256 对象格式，actions/checkout 会先 git init 成 SHA-1 再 fetch，
 # 报 mismatched algorithms: client sha1; server sha256。所以这里用原生 git clone（自动识别格式）。
+# 失败时把 npm 输出推到 ci-log 分支，便于从外部读取原因。
 on:
   push:
     tags:
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   publish:
@@ -24,6 +25,20 @@ jobs:
         with:
           node-version: '20'
           registry-url: 'https://registry.npmjs.org'
-      - run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish
+        run: |
+          set +e
+          npm publish --access public > /tmp/publish.log 2>&1
+          code=$?
+          {
+            echo "npm publish exit=$code"
+            echo "--- log ---"
+            cat /tmp/publish.log
+          } > publish.log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-log
+          git add -f publish.log
+          git commit -m "ci: publish log $(date -u +%FT%TZ)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-log
+          exit $code
