@@ -2,6 +2,8 @@ name: publish
 
 # 发布到 npm：打 tag（v0.1.0）后由 GitHub Actions 跑 npm publish。
 # 需要在仓库 Secrets 里配 NPM_TOKEN（Automation token，仅 publish 权限）。
+# 注意：本仓库是 SHA-256 对象格式，actions/checkout 会先 git init 成 SHA-1 再 fetch，
+# 报 mismatched algorithms: client sha1; server sha256。所以这里用原生 git clone（自动识别格式）。
 on:
   push:
     tags:
@@ -15,11 +17,9 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      # 固定检出默认分支：tag 事件下按 tag 检出在本仓库会报 couldn't find remote ref
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 1
+      - name: Checkout
+        run: |
+          git clone --depth 1 "https://github.com/${{ github.repository }}.git" .
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
