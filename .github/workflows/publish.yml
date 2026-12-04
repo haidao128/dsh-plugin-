@@ -15,7 +15,11 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      # 固定检出默认分支：tag 事件下按 tag 检出在本仓库会报 couldn't find remote ref
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
