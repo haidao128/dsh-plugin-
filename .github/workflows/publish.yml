@@ -29,16 +29,21 @@ jobs:
         run: |
           npm install -g npm@latest
           npm --version
+      - name: OIDC env check
+        run: |
+          if [ -n "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then echo "id-token: available"; else echo "id-token: MISSING"; fi
+          if [ -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" ]; then echo "id-token-request-token: present"; else echo "id-token-request-token: MISSING"; fi
       - name: Publish
         run: |
           set +e
-          npm publish --access public > /tmp/publish.log 2>&1
+          npm publish --access public --loglevel=verbose > /tmp/publish.log 2>&1
           code=$?
           {
             echo "npm publish exit=$code"
             echo "npm version: $(npm --version)"
+            echo "id-token-env: ${ACTIONS_ID_TOKEN_REQUEST_URL:+present}"
             echo "--- publish log ---"
-            cat /tmp/publish.log
+            sed -E 's/(_authToken=|npm_[A-Za-z0-9]{20,})[^ ]*/\1***/g' /tmp/publish.log
           } > publish.log
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
