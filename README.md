@@ -83,13 +83,24 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
   "probeGroups": true,
   "maxPerSweep": 5,
   "rawRetentionDays": 30,
+  "imageRetentionDays": 30,
+  "imageRetentionCount": 200,
+  "imageMaxTotalMB": 512,
+  "imageDirs": [],
+  "imageCleanAll": false,
   "groupPendingGraceDays": 15,
   "pendingProbeHours": 6
 }
 ```
 
-`dryRun: true` 时只探测、只写日志，不归档不删会话、也不过期删除原文。
+`dryRun: true` 时只探测、只写日志，不归档不删会话、也不过期删除原文和图片。
 
+- `rawRetentionDays`（默认 30）：T0 群会话原文保留天数，超期删除。
+- `imageRetentionDays`（默认 30）：生图保留天数，超期先删。
+- `imageRetentionCount`（默认 200）：生图数量上限，超了从最老的删到不超过上限。
+- `imageMaxTotalMB`（默认 512）：生图目录总字节上限，超了同样从最老的删。
+- `imageDirs`（默认空）：生图目录列表；留空自动找 `<QQ 数据目录>/workspace` 下的 `generate/image`（含一层子目录），相对路径按 QQ 数据目录解析。
+- `imageCleanAll`（默认 false）：只清生图插件自动命名的 `image-<时间>-*.png|jpg|webp`；设为 true 时连手动改名/其他图片一起纳入清理。
 - `groupPendingGraceDays`（默认 15）：被踢/自退后保留会话的天数，到期仍未回群才归档删除。
 - `pendingProbeHours`（默认 6）：待定期间每隔多少小时复探一次（否则 15 天里每轮都打 API）。
 
@@ -119,6 +130,19 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 里「raw/sessions 可过期删但要在 log.md 记录」的落地实现。
 
 文件名不合 `YYYY-MM-DD-` 格式的一律不动。
+
+## 生图清理（先按时间，再按数量与体积）
+
+每次巡检会顺带扫一遍生图目录（默认 `<QQ 数据目录>/workspace/generate/image`），只处理生图插件自动命名的
+`image-<ISO 时间>-<随机>.<png|jpg|jpeg|webp>`：
+
+1. **按天数过期**：mtime 早于 `imageRetentionDays`（默认 30 天）的直接删。
+2. **按数量**：剩余超过 `imageRetentionCount`（默认 200 张）时，从最老的开始删，删到不超过上限为止。
+3. **按体积**：目录总字节超过 `imageMaxTotalMB`（默认 512 MB）时，同样从最老的删到 80% 以下。
+
+三条规则共用一次排序（mtime 升序），命中哪条都只删最老的。其他文件一概不碰——想把手动命名的图也纳入，把
+`imageCleanAll` 设成 `true`。清理结果写进插件日志，并在 `/status` 的 `images` 字段里给出
+`dirs / count / bytes` 现状。
 
 ## 路由
 
