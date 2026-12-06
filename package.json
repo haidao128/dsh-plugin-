@@ -2,7 +2,7 @@
   "name": "dsh-memory-archivist",
   "version": "0.1.2",
   "type": "module",
-  "description": "QQ 群会话归档（针对 dsh-qqbot 与 dsh-plugin-memory 优化）：群被踢/解散前先把 T0 原文与群页摘要落进记忆库，再删会话；同时负责 node_modules 补丁的启动自愈。",
+  "description": "QQ 群会话归档（针对 dsh-qqbot 与 dsh-plugin-memory 优化）：被踢/自退先保留会话 15 天并落 T0 原文，群解散才立即归档删会话；同时负责 node_modules 补丁的启动自愈。",
   "keywords": [
     "deepseek",
     "deepseek-harness",
@@ -41,5 +41,14 @@
   "publishConfig": {
     "access": "public"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/haidao128/dsh-plugin-.git"
+  },
+  "homepage": "https://github.com/haidao128/dsh-plugin-#readme",
+  "bugs": {
+    "url": "https://github.com/haidao128/dsh-plugin-/issues"
+  },
+  "author": "ghaidao128"
 }
