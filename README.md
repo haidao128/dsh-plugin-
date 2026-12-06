@@ -1,6 +1,8 @@
 # dsh-memory-archivist
 
-QQ 群会话「被解散/被踢」时的自动归档 + 删除，以及第三方插件补丁的启动自愈。
+QQ 群会话「被解散 / 被踢 / 自己退群」时的自动归档，以及第三方插件补丁的启动自愈。
+
+被踢只是「先离开」，会话保留 15 天：期间拉回去就原地复活，到期还没回群才落盘归档并删除。
 
 > **针对 `@tencent-connect/dsh-qqbot` 与 `dsh-plugin-memory` 优化**
 >
@@ -13,16 +15,26 @@ QQ 群会话「被解散/被踢」时的自动归档 + 删除，以及第三方�
 ## 它解决什么
 
 QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），所以靠事件监听必然漏。
-本插件每 N 分钟用 `GET /v2/groups/{openid}/info` 探测所有已绑定群：
+本插件每 N 分钟用 `GET /v2/groups/{openid}/info` 探测所有已绑定群，按结果分三条路：
 
-- 群还在 → 不动
-- 群没了（code 11255 / 304003 / 304014，或消息含「已注销/不存在」）→ 依次：
-  1. 读该群会话全文，原样写进 `<记忆库>/raw/sessions/<日期>-<群8位>-<会话8位>.md`（T0）
-  2. 在 `<记忆库>/groups/<群8位>-<群名>.md` 的「历史」里追加去噪明细（T1，群页按 frontmatter 的 `group_openid` 找，不靠文件名）
-  3. 调 `sessionCleaner` 删掉会话
-  4. 清掉 `model-prefs.json` 里的对应键
+**① 群还在（200）** → 不动。如果它之前被标过「待定」，说明又被拉回去了：清掉标记，**原会话继续用**。
 
-任一步失败 → 保留会话，只记 warn。**宁可留会话，也不静默丢记录。**
+**② 被踢 / 自己退群（11293「鉴权失败，机器人非群成员」）** → **会话不删**：
+
+1. 读会话全文落 T0（`<记忆库>/raw/sessions/<日期>-<群8位>-<会话8位>.md`）
+2. 在 `group-pending.json` 记下 `since`，进入「待定」
+3. 宽限期（默认 **15 天**）内每隔几小时才复探一次，不反复打扰 API、不删会话
+4. 过期仍未回群 → 转 ③ 的归档流程
+5. 期间又被拉回群 → 看到 200 就取消待定，原会话继续用，上下文、映射都不丢
+
+**③ 群解散 / 注销（11255「用户/群已注销」）** → 群已经没了，立刻收尾：
+
+1. T0 原文落盘
+2. 群页「历史」追加 T1 明细（群页按 frontmatter 的 `group_openid` 找，不靠文件名）
+3. 调 `sessionCleaner` 删掉会话
+4. 清掉 `model-prefs.json` 里的对应键
+
+任一步失败 → 保留会话，只记日志。**宁可留会话，也不静默丢记录。**
 
 ## 路径怎么来的（可移植，不写死）
 
@@ -36,6 +48,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 | QQ 数据目录 | `MEMORY_ARCHIVIST_QQ_DATA` → `~/.dsh-qqbot` |
 | `model-prefs.json` | `MEMORY_ARCHIVIST_PREFS` → `<QQ 数据目录>/model-prefs.json` |
 | 日志 | `MEMORY_ARCHIVIST_LOG` → `<QQ 数据目录>/memory-archivist.log` |
+| 待定表 | `MEMORY_ARCHIVIST_PENDING` → `<QQ 数据目录>/group-pending.json` |
 | 宿主 profile 目录 | `DSH_PROFILE_DIR` → `<DSH_HOME>/profiles` 下第一个含 `cordis.patch.yml` 的目录 → `<DSH_HOME>/profiles/desktop` |
 
 - `DSH_HOME` 取环境变量，默认 `~/.dsh`。
@@ -69,11 +82,34 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
   "firstSweepDelaySec": 60,
   "probeGroups": true,
   "maxPerSweep": 5,
-  "rawRetentionDays": 30
+  "rawRetentionDays": 30,
+  "groupPendingGraceDays": 15,
+  "pendingProbeHours": 6
 }
 ```
 
 `dryRun: true` 时只探测、只写日志，不归档不删会话、也不过期删除原文。
+
+- `groupPendingGraceDays`（默认 15）：被踢/自退后保留会话的天数，到期仍未回群才归档删除。
+- `pendingProbeHours`（默认 6）：待定期间每隔多少小时复探一次（否则 15 天里每轮都打 API）。
+
+## 待定表
+
+`<QQ 数据目录>/group-pending.json`（可用 `MEMORY_ARCHIVIST_PENDING` 改）记录被踢但还没到期的群：
+
+```json
+{
+  "816EDEB4E0A44F71076CBF5D3743C890": {
+    "sessionId": "session-…",
+    "key": "qqbot:<appId>:group:816EDEB4…",
+    "since": "2026-12-06T07:06:27.442Z",
+    "t0": "2026-12-06-816EDEB4-515cbe0c.md",
+    "nextProbeAt": "2026-12-06T13:06:27.442Z"
+  }
+}
+```
+
+想立刻结束等待（比如确认群已经不存在），把 `since` 改成 15 天前、`nextProbeAt` 改成过去，下一次巡检就会归档并删会话。
 
 ## T0 原文的 30 天过期
 
@@ -95,29 +131,10 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 
 ## 安装
 
-三种方式，任选其一（装完都要把 `dsh-memory-archivist` 加进 profile `package.json` 的 `dsh.profile.bundles`）：
+profile `package.json` 里以 `link:` 引入，并加进 `dsh.profile.bundles`：
 
-```jsonc
-// 1) 直接从 GitHub 装（推荐先试这个，不用等 npm）
-"dsh-memory-archivist": "github:haidao128/dsh-plugin-"
-
-// 2) 从 npm 装（发布之后）
-"dsh-memory-archivist": "^0.1.0"
-
-// 3) 本地开发用 link
+```json
 "dsh-memory-archivist": "link:../../plugins/dsh-memory-archivist"
 ```
 
-仓库根目录就是包根，所以 `github:` 这种写法不用带 `#path`。
-
 源码改动后要**重启应用**才生效（ESM 模块缓存）；只改 `cordis.patch.yml` 会热重载 fiber，但不会重载模块代码。
-
-## 发布
-
-仓库带了 `.github/workflows/publish.yml`：在 GitHub Settings → Secrets 里配一个 `NPM_TOKEN`（npm 的 Automation token），然后打 tag 就会自动 `npm publish`：
-
-```bash
-git tag v0.1.0 && git push origin v0.1.0
-```
-
-也可以在能连 npm 的机器上手动发：`npm publish --access public`。
