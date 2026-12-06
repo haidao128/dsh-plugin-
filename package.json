@@ -1,6 +1,6 @@
 {
   "name": "dsh-memory-archivist",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "type": "module",
   "description": "QQ 群会话归档（针对 dsh-qqbot 与 dsh-plugin-memory 优化）：被踢/自退先保留会话 15 天并落 T0 原文，群解散才立即归档删会话；同时负责 node_modules 补丁的启动自愈。",
   "keywords": [
