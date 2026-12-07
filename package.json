@@ -1,8 +1,8 @@
 {
   "name": "dsh-housekeeper",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "type": "module",
-  "description": "DSH 管家（原 dsh-memory-archivist）：QQ 群会话归档——被踢/自退先保留 15 天并落 T0 原文，群解散才立即归档删会话；顺带按数量/时间清理生图目录；同时负责 node_modules 补丁的启动自愈。后续其他杂活也会收进来。",
+  "description": "DSH 管家（原 dsh-memory-archivist）：QQ 群会话归档——被踢/自退先保留 15 天并落 T0 原文，群解散才立即归档删会话；守护 dsh-remember 的参数并让跨会话提炼跳过群会话；顺带按数量/时间清理生图目录；同时负责 node_modules 补丁的启动自愈。后续其他杂活也会收进来。",
   "keywords": [
     "deepseek",
     "deepseek-harness",

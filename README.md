@@ -69,6 +69,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 | `qqbot.show-tool-errors` | 同插件 lib/config.js | 新增 `showToolErrors` 配置键 |
 | `qqbot.tool-error-gate` | 同插件 lib/transport/outbound.js | 工具失败结果默认不再刷到 QQ |
 | `help-me-to-ask.skip-group-sessions` | dsh-help-me-to-ask index.js | 群会话跳过提问引导（群聊里没有卡片可点，会卡住整轮） |
+| `remember.skip-group-sessions` | dsh-remember lib/index.js | 跨会话记忆提炼跳过 QQ 群会话（群里的闲聊与打探不进长期记忆，由本插件的 T0–T3 归档负责） |
 
 写前备份 `<文件>.bak-housekeeper`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里。
 
@@ -91,7 +92,14 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
   "imageDirs": [],
   "imageCleanAll": false,
   "groupPendingGraceDays": 15,
-  "pendingProbeHours": 6
+  "pendingProbeHours": 6,
+  "rememberOverrides": {
+    "minRolloutIdleHours": 24,
+    "extractInputContextRatio": 0.3,
+    "summaryTokenLimit": 1200,
+    "phase2SuccessCooldownSeconds": 21600,
+    "phase1MaxPerCycle": 2
+  }
 }
 ```
 
@@ -105,6 +113,23 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 - `imageCleanAll`（默认 false）：只清生图插件自动命名的 `image-<时间>-*.png|jpg|webp`；设为 true 时连手动改名/其他图片一起纳入清理。
 - `groupPendingGraceDays`（默认 15）：被踢/自退后保留会话的天数，到期仍未回群才归档删除。
 - `pendingProbeHours`（默认 6）：待定期间每隔多少小时复探一次（否则 15 天里每轮都打 API）。
+- `rememberOverrides`（默认见上）：给 dsh-remember 的参数守护表，空对象 `{}` 表示不守护。
+
+## dsh-remember 参数守护
+
+`dsh-remember` 的设置存在 `~/.dsh-memory/config.json` 的 `user` 覆盖层里。插件升级、或有人在设置页点「恢复默认」，这些键就会被抹掉，退回默认值——后果是会话只要闲着 1 小时就被提炼一次、一次喂进去上下文窗口的 70%、每轮最多 4 个会话，token 花得快，且群里闲聊也会被卷进跨会话记忆。
+
+本插件每轮巡检对一遍，缺什么补什么，其余键一律不动：
+
+| 键 | 默认 | 守护值 | 为什么 |
+|---|---|---|---|
+| `minRolloutIdleHours` | 1 | 24 | 空闲一天才值得提炼，避免同一会话边聊边重复提取 |
+| `extractInputContextRatio` | 0.7 | 0.3 | 只喂 30% 上下文，压住长会话的输入成本 |
+| `summaryTokenLimit` | 2500 | 1200 | 注入摘要每轮都进 prompt，压到 1200 |
+| `phase2SuccessCooldownSeconds` | 3600 | 21600 | 合并阶段成功但没变化时，6 小时内不再跑 |
+| `phase1MaxPerCycle` | 4 | 2 | 一轮最多提炼 2 个会话，避免瞬时并发烧 token |
+
+写入是原子的（临时文件 + rename），改一次 `revision` 加一；`dryRun: true` 时只报告不写。结果在 `status` 的 `remember` 字段里。注意：dsh-remember 启动时只读一次配置，补写后要等它下次启动（或重启 DSH）才生效。
 
 ## 待定表
 
