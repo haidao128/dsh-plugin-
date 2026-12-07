@@ -1,4 +1,6 @@
-# dsh-memory-archivist
+# dsh-housekeeper
+
+> 0.2.0 起由 `dsh-memory-archivist` 改名为 `dsh-housekeeper`：功能不变，配置文件名、API 前缀与内部 id 仍沿用 `memory-archivist` 以保持兼容。
 
 QQ 群会话「被解散 / 被踢 / 自己退群」时的自动归档，以及第三方插件补丁的启动自愈。
 
@@ -68,7 +70,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 | `qqbot.tool-error-gate` | 同插件 lib/transport/outbound.js | 工具失败结果默认不再刷到 QQ |
 | `help-me-to-ask.skip-group-sessions` | dsh-help-me-to-ask index.js | 群会话跳过提问引导（群聊里没有卡片可点，会卡住整轮） |
 
-写前备份 `<文件>.bak-memory-archivist`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里。
+写前备份 `<文件>.bak-housekeeper`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里。
 
 ## 配置
 
@@ -158,7 +160,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 profile `package.json` 里以 `link:` 引入，并加进 `dsh.profile.bundles`：
 
 ```json
-"dsh-memory-archivist": "link:../../plugins/dsh-memory-archivist"
+"dsh-housekeeper": "link:../../plugins/dsh-housekeeper"
 ```
 
 源码改动后要**重启应用**才生效（ESM 模块缓存）；只改 `cordis.patch.yml` 会热重载 fiber，但不会重载模块代码。
