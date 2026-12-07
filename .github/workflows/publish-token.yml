@@ -53,7 +53,7 @@ jobs:
           sed -E 's/(_authToken *= *).*/\1***REDACTED***/g; s/npm_[A-Za-z0-9]{20,}/npm_***REDACTED***/g' -i publish.log
           mkdir -p /tmp/cilog && cp publish.log /tmp/cilog/
           cd /tmp/cilog
-          git init -q -b ci-log
+          git init -q -b ci-log --object-format=sha256
           git add publish.log
           git -c user.email="ci@local" -c user.name="ci" commit -qm "ci log $(date -u +%FT%TZ)"
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" ci-log
