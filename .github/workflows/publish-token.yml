@@ -1,0 +1,30 @@
+name: publish-token
+
+# 一次性用：新包名首次发布需要 token（Trusted Publisher 要包已存在才能配）。
+# 发完 0.2.0 后配置 Trusted Publisher，删除 NPM_TOKEN，再删掉本文件。
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (native clone, sha256-safe)
+        run: git clone --depth 1 "https://github.com/${{ github.repository }}.git" .
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Upgrade npm
+        run: npm install -g npm@latest
+
+      - name: Publish
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
