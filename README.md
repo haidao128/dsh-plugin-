@@ -67,17 +67,38 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 有几处行为长在第三方插件内部，没有对外钩子，只能改源码；插件一升级就丢。
 启动时逐条检查（幂等，已打就跳过；锚点对不上只记日志，绝不拦启动）：
 
-| id | 目标 | 作用 |
-|---|---|---|
-| `qqbot.group-at-mention` | @tencent-connect/dsh-qqbot lib/gateway/middleware-setup.js | QQ 有时以纯文本 `@昵称` 下发群 @，SDK 误判成未提及 → 补 `isImplicitMention` |
-| `qqbot.show-tool-errors` | 同插件 lib/config.js | 新增 `showToolErrors` 配置键 |
-| `qqbot.tool-error-gate` | 同插件 lib/transport/outbound.js | 工具失败结果默认不再刷到 QQ |
-| `qqbot.silent-outbound-filter` | 同插件 lib/transport/outbound.js | 调度轮的静默标记（`[SILENT]`、`【静默】`）不推出站，短文本才拦，正常余额提醒照发 |
-| `help-me-to-ask.skip-group-sessions` | dsh-help-me-to-ask index.js | 群会话跳过提问引导（群聊里没有卡片可点，会卡住整轮） |
-| `qqbot.persist-session-on-reuse` | @tencent-connect/dsh-qqbot lib | 复用已有会话时把映射写回 `model-prefs.json`，避免每次 QQ 消息都新建会话 |
-| `remember.skip-group-sessions` | dsh-remember lib/index.js | 跨会话记忆提炼跳过 QQ 群会话（群里的闲聊与打探不进长期记忆，由本插件的 T0–T3 归档负责） |
+| id | 目标插件 | 文件 | 已验证版本 | 作用 / 失配后的现象 |
+|---|---|---|---|---|
+| `qqbot.group-at-mention` | `@tencent-connect/dsh-qqbot` | `lib/gateway/middleware-setup.js` | 0.5.5 / 0.5.6 | QQ 纯文本 `@昵称` 也算提及本 bot。<br>失配后：群里 @ 机器人没反应（消息被 mentionGate 静默丢掉，日志无痕） |
+| `qqbot.show-tool-errors` | `@tencent-connect/dsh-qqbot` | `lib/config.js` | 0.5.5 / 0.5.6 | 新增 `showToolErrors` 配置键（默认 false）。<br>失配后：工具报错会刷到 QQ |
+| `qqbot.tool-error-gate` | `@tencent-connect/dsh-qqbot` | `lib/transport/outbound.js` | 0.5.5 / 0.5.6 | 工具失败结果默认不再推到 QQ。<br>失配后：`❌ 工具 xxx 执行失败` 会发到 QQ |
+| `qqbot.silent-outbound-filter` | `@tencent-connect/dsh-qqbot` | `lib/transport/outbound.js` | 0.5.5 / 0.5.6 | 调度轮的静默标记（`[SILENT]`、`【静默】`）不推出站；只拦短文本，正常余额提醒照发。<br>失配后：QQ 里会出现 `[SILENT]` |
+| `help-me-to-ask.skip-group-sessions` | `dsh-help-me-to-ask` | `index.js` | 1.0.5 | 群会话跳过提问引导（群里没有桌面卡片可点，会卡住整轮）。<br>失配后：群里 @ 之后要回桌面点「跳过」才回复 |
+| `qqbot.persist-session-on-reuse` | `@tencent-connect/dsh-qqbot` | `lib/session/session-manager.js` | 0.5.5 / 0.5.6 | 复用内存会话时也把映射写回 `model-prefs.json`。<br>失配后：同一个群反复出现新会话（双会话/多会话） |
+| `qqbot.approval-session-fallback` | `@tencent-connect/dsh-qqbot` | `lib/features/approval-channel.js` | 0.5.6 | 审批请求改用会话 id 找 QQ 记录（`agent.id` 不一定等于 sessionId）。<br>失配后：QQ 里点重启看不到审批卡，1ms 内直接返回 rejected |
+| `remember.skip-group-sessions` | `dsh-remember` | `lib/index.js` | 0.3.2 | 跨会话记忆提炼跳过 QQ 群会话（群里闲聊不进长期记忆，由本插件的 T0–T3 归档负责）。<br>失配后：群聊内容会被提炼进记忆库，费 token 又串味 |
 
-写前备份 `<文件>.bak-housekeeper`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里。
+写前备份 `<文件>.bak-housekeeper`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里，每项都带目标插件与版本对照（见下节）。
+
+### 插件升级后，怎么判断补丁还对不对
+
+补丁是照目标插件的源码结构写的，**插件一升级就可能失配**。所以每条补丁都绑了「目标插件 + 已验证版本」：
+
+- `patches[]` 每项带四个字段：`plugin`（目标插件）、`pluginVersion`（当前装的版本）、`verified`（验证过的版本）、`versionState`（对照结论）。
+- `versionState` 三种取值：
+  - `verified` —— 当前版本在已验证列表里，锚点就是照它写的，放心；
+  - `untested` —— 插件升到了没验证过的版本，锚点可能失配。启动日志会打一条告警，但**不会拦启动**；
+  - `unknown` —— 读不到插件版本（没装 / 目录不对），这条补丁不会打。
+- 到底有没有真打上，看同一项的 `status`：`already`（之前就打过，跳过）/ `applied`（这次刚打上）/ `anchor-mismatch`（锚点对不上，一个字没改）/ `missing-file`（目标文件不存在）/ `verify-failed`（写完了读回校验没通过）。
+
+**升级后的检查顺序**：
+
+1. 看 `versionState`：出现 `untested` 就说明目标插件升级了，先别慌 —— 多半锚点还能命中；
+2. 再看 `status`：只有出现 `anchor-mismatch` 才是真失配，按「作用 / 失配后的现象」那一列去实测确认；
+3. 要修：在 `lib/patches.js` 对应 `ops` 里补一个 `variants` 分支（新版本的锚点 + 同样的替换文本），再把新版本号加进该条的 `verified`。`variants` 就是为「同一处改动、不同版本形态」准备的，老版本分支留着不删；
+4. 改完先拿假 profile 试跑（见本仓库的测试脚本），确认新锚点唯一命中、写回后 marker 校验通过，再重启应用。
+
+**为什么只告警不拦启动**：补丁是增强、不是必需。失配最坏是回到插件原行为（比如群里 @ 不响应），DSH 本体和私聊照常 —— 宁可少一个功能，也不能让应用起不来。
 
 ## 配置
 
@@ -199,11 +220,144 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 - 配置了 `notifyOwnerOpenid` 才会发送；发送失败只记日志，不影响归档。
 - 也可以手动调 `POST /api/memory-archivist/notify`，body 是 `{"text":"..."}`，用于「这条结论也要让他看到」的兜底。
 
+## 重启开关（界面）
+
+不用手动关窗口再开：点界面右下角的小鲸鱼 🐳 →「重启 DSH」，窗口会直接消失、一两秒后自己回来。命令行兜底在插件目录里跑 `node lib/restart-cli.mjs`（桌面不再放脚本）。
+
+为什么不能让宿主自己退出：桌面版里宿主是 Electron 主进程的子进程，宿主一退出主进程就判定「应用意外停止」，弹「应用无法启动或已意外停止」。所以改成由**脱离进程树**的助手把整棵树结束掉再重开。
+
+机制：
+
+1. `POST /api/memory-archivist/restart` 先过安全闸：有 `running` 的 agent 或未完成的 job 就返回 409（带 `force` 可强制）
+2. 写 plan 到 `~/.dsh-housekeeper/restart-plan.json`（宿主 pid、主进程 pid、动作 restart|quit、解释器、启动目标、环境、日志）
+3. 用**计划任务**（`schtasks /create /run`）拉起 `lib/relaunch-helper.mjs`——任务由 Task Scheduler 启动，进程树独立于应用，后面 `taskkill /T` 杀不到它
+4. 接口立刻返回 202；助手先等 1.2 秒让响应刷出去
+5. 助手校验主进程映像确实是 `DeepSeek Harness.exe`（对不上就只结束宿主，不 /T 乱杀），然后 `taskkill /F /T <主进程>` 整树结束
+6. 等旧进程消失、再 settle 1.5 秒让端口释放，按 plan 拉起应用；`action=quit` 到此为止
+7. 拉起主程序时会**删掉 `ELECTRON_RUN_AS_NODE`**——宿主自己是靠这个变量以 node 模式跑的，留着会让主程序以 node 模式启动、没有窗口
+8. 最后删掉临时计划任务、写状态到 `~/.dsh-housekeeper/restart-status.json`
+
+脚本参数：直接运行 = 重启；`--force` 跳过安全闸；`--status` 只看状态；`--hard` 不走接口、直接杀主进程再启动（接口本身还没加载时用）。
+
+边界：只做重启与关闭，不做更新、自动更新、开机自启或诊断包。有任务在跑时默认拒绝，避免把对话写坏。
+
+## 界面里的重启开关（右下角小鲸鱼）
+
+除了桌面脚本，应用界面右下角常驻一个 44px 的小鲸鱼浮标（`shell.overlay`，z-index 900），点开是一张卡片：
+
+- 状态：当前阶段（见下面「状态机」）与一句话说明；失败的会显示错误。
+- 版本：管家自己的版本号。
+- 上次：上一次动作的结果。
+- 定时重启：开关 + 周期 + 时间（见下节）。
+- 「重启 DSH」按钮：走 `POST /api/housekeeper/restart`。
+
+有 agent 在跑或 job 没完成时，接口回 409 `active-work`，卡片变成「还有 N 个任务在跑」+「仍然重启」——点后者带 `force:true` 强推。
+
+卡片**不显示秒级计时**：打开时只拉一次状态，只有在 `pending/stopping/spawning` 这几个进行中的状态才每 2 秒刷新；点外部或按 Esc 收起。
+
+前端是 `lib/client.js`，单文件 `window.__ModuleLoader__.load(...)` 格式，只 `require("react")`；注册到布局插槽 `shell.overlay`（id `housekeeper-restart`，order 20）。改动它同样要重启应用才生效。
+
+## 定时重启
+
+**默认关闭**，不点就不会自动重启。
+
+卡片里只有一个开关按钮：显示「开启定时重启」时点一下变开启；显示「关闭定时重启」时点一下变关闭，来回切换。旁边可选「每天 / 每周」、周几、时间。
+
+- 开启状态下改时间或周期：立刻生效（自动提交）。
+- 关闭状态下改时间或周期：只改界面上的值，等你点「开启定时重启」时一起提交。
+- 关闭后 `next` 变 null，卡片底部显示「默认关闭，不会自动重启」；开启时显示「下次：MM-DD HH:MM」（本地时间，不带秒）。
+
+存储：`~/.dsh-housekeeper/restart-schedule.json`，字段 `{enabled, mode, at, weekday, updatedAt, lastFiredAt}`。`at` 是 `HH:MM` 本地时间。
+
+触发：到点由 scheduler 调 `restart({force:true, reason:"schedule"})`——**定时是你自己定的，所以不因为「正好有任务在跑」而跳过**；如果当时确实在写东西，重启会打断它。
+
+错过怎么办：应用关着或电脑休眠时到点的，不会补跑；下次启动重新 arm，按当前时间算下一次。`lastFiredAt` 只记录最后一次真正触发的时间。
+
+## 在 QQ 里说「重启」：先弹审批卡
+
+在 QQ 私聊里跟鱼鱼说「重启一下 DSH」，不会立刻重启——会先发一张 DSH 原生审批卡：
+
+    🔐 执行审批
+    🔧 工具: restart_dsh
+    📝 重启 DSH 会中断正在跑的任务；只有你点「允许一次」才会执行
+    👇 点击下方按钮确认是否允许执行
+
+下面两个按钮「✅ 允许一次」「❌ 拒绝」。点允许才真正重启，拒绝就什么都不做。卡片由 `@tencent-connect/dsh-qqbot` 自带的 `ApprovalChannel` 渲染，管家只负责在工具里发起 `approval.request`。
+
+为什么做成工具而不是路由：DSH 的审批只能在「打开的回合」里请求（`approval.request()` 在 turn 外直接抛错），只有工具执行处在回合内。批准后延迟 5 秒重启，留出回一句话的时间。
+
+只在**主人私聊**里生效：工具会拿当前会话去 `model-prefs.json` 里对，只有 `qqbot:<appId>:c2c:<主人 openid>` 这一种会话放行；群聊、别人私聊、桌面本地会话一律直接拒绝，连审批卡都不弹。
+
+### 审批策略：完全权限下也要能弹卡（0.5.5）
+
+DSH 的权限档是「一个下拉绑两个开关」：沙箱模式 + 审批策略。内置的「完全权限」= `danger-full-access` + `never`，也就是**不弹任何审批**——`restart_dsh` 会立刻拿到 `rejected`，卡片根本发不出来。
+
+要在完全权限下保留审批，用 profile 里自定义的第四档 `danger-full-access-ask`（写在 `<DSH_HOME>/profiles/<profile>/cordis.patch.yml` 末尾，`@deepseek-ai/dsh-permission-presets` 的 `config.presets`；默认 `DSH_HOME` 是 `~/.dsh`）：
+
+| 下拉里显示的档位 | sandbox | approval |
+|---|---|---|
+| 只读 | read-only | ask |
+| 工作区内修改 | workspace-write | ask |
+| 完全权限 | danger-full-access | never |
+| 完全权限（需审批） | danger-full-access | ask |
+
+用法：重启应用 → 输入框上方下拉选「完全权限（需审批）」。
+
+- **会话在创建时 pin 住权限档**：老会话不会自动切，要手动选一次；新建会话按 `defaultPreset` 来。
+- 内外两个开关本来是分开的（`setSandboxMode` 与 `setApprovalPolicy` 各写各的），只是内置预设把它们打包成一个下拉，所以加一档并不会削弱沙箱。
+- 怎么判断当前是不是 `never`：`restart_dsh` 返回 `decision: "rejected"`、1ms 内返回、QQ 里没有卡片——这就是审批被禁，不是卡片坏了。
+
+## 重启要票：接口不认调用者（0.5.4）
+
+**为什么有这个**：0.5.3 之前审批只长在 `restart_dsh` 工具上，而 `POST /api/housekeeper/restart` 是个裸接口。模型（或机器上任何进程）只要绕开工具直接 POST 一下，应用就重启了，审批卡等于摆设。2026-12-08 老大就是发现「我没点卡片，它怎么就重启了」。
+
+现在的规则：
+
+- `POST /restart` 和 `POST /shutdown` **必须带一次性票据**，请求头 `x-housekeeper-ticket` 或 body 里的 `ticket`；没有票、票过期、票用过了，一律 403 `needs-ticket`。
+- 票只有三处能签：`restart_dsh` 审批通过后（kind=approval）、右下角按钮点下去时（kind=ui）、定时重启到点自己签（kind=schedule）。
+- 票只存内存（`lib/restart/ticket.js`），60 秒过期、用一次就作废、进程重启即清空——不留长期后门。
+- 界面按钮先 `POST /api/housekeeper/restart/ui-ticket` 换票；这个换票口校验浏览器同源（`Origin`/`Referer` 必须指向本机回环地址，`Sec-Fetch-Site` 不能是 `cross-site`）。
+
+顺带说明命令行兜底：`node lib/restart-cli.mjs` 拿不到票，接口会回 403，它就自动改成直接结束主进程再拉起（硬重启）。这是有意的——命令行是手动兜底，不该依赖插件状态机；界面里点小鲸鱼才是常态。
+
+## 状态机
+
+一次重启会依次经过下面几个状态，全部写在 `~/.dsh-housekeeper/restart-status.json`：
+
+| 状态 | 含义 |
+|---|---|
+| `idle` | 没在重启，也没有上一次的结果 |
+| `pending` | 接口已受理，plan 写好，助手还没接上 |
+| `stopping` | 助手正在结束旧实例（校验映像名后 `taskkill /F /T`） |
+| `spawning` | 旧实例已退出，新实例已拉起，正在等它就绪 |
+| `ready` | 新实例的 `/api/memory-archivist/status` 已能访问（带 `waitedMs`、`origin`、`version`） |
+| `launch-failed` | 拉起后 60 秒内没等到就绪（带 `error`、`lastOrigin`、`waitedMs`） |
+| `failed` | 助手自身出错（读 plan、杀进程失败等） |
+| `quitting` / `quit` | 只关闭不拉起的进行中 / 已完成 |
+
+判定就绪的方式有两路，任一路通即可：新实例启动后自己回写 `state:"ready", by:"self"`；或者助手每 700ms 探 `<QQ 数据目录>/gui-url.txt`（要求文件 mtime 晚于拉起时间，避免探到旧死端口）并请求它的 `/api/memory-archivist/status`。
+
+卡住了怎么看：`GET /api/housekeeper/restart/status` 的 `state` 停在 `spawning` 超过 60 秒，就是没就绪；去看日志里的 `[relaunch]` 行（默认 `<QQ 数据目录>/memory-archivist.log`），会写「已拉起 pid=…，等新实例就绪」「新实例就绪」「等新实例就绪超时」以及最后一次探测的地址。
+
+开机自检：应用启动时会调 `reconcileRestartBoot()`。如果 status 是 10 分钟内留下的 `pending/stopping/spawning`（说明上次重启走到一半应用就起来了），就把它收尾成 `ready` 并补发一条 QQ 回执；如果是 `launch-failed/failed` 且还没通知过，补发一条失败提醒。这样即使没人打开页面，重启也会有结论。
+
 ## 路由
 
-- `GET  /api/memory-archivist/status` —— 配置、最近一次巡检、群列表、补丁状态、实际路径、通知开关
+- `GET  /api/memory-archivist/status` —— 配置、最近一次巡检、群列表、补丁状态、实际路径、通知开关、重启开关状态
 - `POST /api/memory-archivist/sweep` —— 立刻巡检一次
 - `POST /api/memory-archivist/notify` —— 手动发一条 QQ 通知，body：`{"text":"要发的内容"}`
+- `GET  /api/memory-archivist/restart/status` —— 重启开关状态（解释器、启动目标、上次 plan/结果）
+- `POST /api/memory-archivist/restart` —— 重启应用，body：`{"force":false,"ticket":"<票>"}`；无票 403，受理 202，有任务在跑 409
+- `POST /api/memory-archivist/shutdown` —— 只关闭，不拉起（同样要票）
+
+界面用的新前缀（同一套服务，语义更清楚）：
+
+- `GET  /api/housekeeper/restart/status` —— 状态机 + 定时 + 上次结果
+- `POST /api/housekeeper/restart` —— 重启，body：`{"force":false,"waitIdle":false,"ticket":"<票>"}`；无票 403 / 202 受理 / 409 有活跃任务
+- `POST /api/housekeeper/restart/ui-ticket` —— 界面按钮换票，只接受本机同源请求，返回 `{"ok":true,"ticket":"…","expiresIn":60}`
+- `POST /api/housekeeper/shutdown` —— 只关闭（要票）
+- `GET  /api/housekeeper/schedule` —— 定时配置 + `text` + `next`
+- `POST /api/housekeeper/schedule` —— 保存定时：`{"enabled":true,"mode":"daily","at":"04:00","weekday":1}`；`{"enabled":false}` 关闭；`at` 不是 HH:MM 回 400
 
 ## 日志
 
@@ -218,3 +372,15 @@ profile `package.json` 里以 `link:` 引入，并加进 `dsh.profile.bundles`�
 ```
 
 源码改动后要**重启应用**才生效（ESM 模块缓存）；只改 `cordis.patch.yml` 会热重载 fiber，但不会重载模块代码。
+
+### 换台机器 / 别人安装，要自己填的三样
+
+插件不写死任何人的安装路径和 openid，下面三项按需配置：
+
+| 配置 | 在哪填 | 不填会怎样 |
+|---|---|---|
+| `notifyOwnerOpenid` | `<profile>/memory-archivist.json` | 归档、重启回执等通知都不发；`restart_dsh` 工具直接返回 `not-configured` 并禁用 |
+| 主程序路径 | 环境变量 `DSH_APP_EXE`，或 `DSH_INSTALL_DIR`（会自动拼 `DeepSeek Harness.exe`） | 先从运行中的进程取 `ExecutablePath`，取不到就退回 `process.execPath`；都失败才会重启失败 |
+| QQ 数据目录 | 环境变量 `QQ_DATA_DIR`（默认 `~/.dsh-qqbot`） | 读不到 `model-prefs.json`，判不出哪条会话是群/私聊，归档与来源闸都会跳过 |
+
+`restart_dsh` 只认**主人私聊**：它的 openid 就是 `notifyOwnerOpenid`，没填就等于这个工具关着。
