@@ -18,6 +18,8 @@ QQ 群会话「被解散 / 被踢 / 自己退群」时的自动归档，以及�
 > 两个宿主插件都不装时本插件不报错、只是没东西可归档（会记一条 `no group sessions`）。
 > 另有一处**可选**依赖：`dsh-plugin-session-cleaner` —— 没有 `sessionCleaner` 服务时只归档、不删会话。
 
+> **重启功能要填一个「主人 openid」**：装好后点右下角小鲸鱼 → 卡片底部「主人 openid」→ 先在 QQ 私聊里给机器人发一句话，再点「识别最近私聊」，点一条填进去保存即可。也可以自己打开 `<QQ_DATA_DIR>/model-prefs.json`，找 `qqbot:<appId>:c2c:<openid>` 键里最后那段。不填只影响 QQ 通知与「在 QQ 里说重启」，其他功能照常。
+
 ## 它解决什么
 
 QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），所以靠事件监听必然漏。
@@ -256,6 +258,19 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 卡片**不显示秒级计时**：打开时只拉一次状态，只有在 `pending/stopping/spawning` 这几个进行中的状态才每 2 秒刷新；点外部或按 Esc 收起。
 
 前端是 `lib/client.js`，单文件 `window.__ModuleLoader__.load(...)` 格式，只 `require("react")`；注册到布局插槽 `shell.overlay`（id `housekeeper-restart`，order 20）。改动它同样要重启应用才生效。
+
+## 设置主人 openid（卡片里直接填，0.5.7）
+
+不用手改 json 了：打开右下角小鲸鱼，卡片底部就是「主人 openid」。
+
+- 没配时显示「未配置」，下面一行提示；把私聊 openid 粘进输入框，点「保存」。
+- 不知道 openid：点「识别最近私聊」，它列出 `model-prefs.json` 里所有的 `c2c` 会话（打码显示 + 最近活动时间）。**点一个只会填进输入框，不会自动保存**——防止把别人的私聊误认成主人。核对后再按「保存」。
+- 保存后立刻生效，不用重启：`notifyOwnerOpenid` 会被原地更新，对应文件是 `<profile>/memory-archivist.json`（原子写，先写 `.tmp` 再 rename）。
+- 清空输入框再保存 = 清除配置：QQ 通知不发，`restart_dsh` 返回 `not-configured`。
+- 环境变量 `HOUSEKEEPER_OWNER_OPENID` 优先级更高，适合多台机器部署时覆盖配置文件。
+- 状态接口不回显完整 openid：`/status` 里是 `notifyOwnerConfigured` + `notifyOwnerOpenidMasked`（前 4 … 后 4）。
+
+对应接口：`GET /api/housekeeper/config`、`POST /api/housekeeper/config`、`POST /api/housekeeper/config/candidates`。
 
 ## 定时重启
 
