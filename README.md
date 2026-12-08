@@ -6,6 +6,10 @@ QQ 群会话「被解散 / 被踢 / 自己退群」时的自动归档，以及�
 
 被踢只是「先离开」，会话保留 15 天：期间拉回去就原地复活，到期还没回群才落盘归档并删除。
 
+0.3.1 起还顺带做「调度轮通知」：定时任务（schedule）触发的那一轮结束后，把结果自动发到配置的 QQ 私聊——不用再让模型或人肉补发。
+
+0.3.2 起静默判定加固：`[SILENT]`、`【静默】` 以及带 markdown/空白的变体都跳过；不止本插件的 notify，`dsh-qqbot` 自己的出站也会被补丁拦住。
+
 > **针对 `@tencent-connect/dsh-qqbot` 与 `dsh-plugin-memory` 优化**
 >
 > - 群会话映射直接读 `dsh-qqbot` 的 `model-prefs.json`（`qqbot:<appId>:group:<group_openid>`），探测复用它的 access_token 打 `GET /v2/groups/{openid}/info`；
@@ -68,7 +72,9 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 | `qqbot.group-at-mention` | @tencent-connect/dsh-qqbot lib/gateway/middleware-setup.js | QQ 有时以纯文本 `@昵称` 下发群 @，SDK 误判成未提及 → 补 `isImplicitMention` |
 | `qqbot.show-tool-errors` | 同插件 lib/config.js | 新增 `showToolErrors` 配置键 |
 | `qqbot.tool-error-gate` | 同插件 lib/transport/outbound.js | 工具失败结果默认不再刷到 QQ |
+| `qqbot.silent-outbound-filter` | 同插件 lib/transport/outbound.js | 调度轮的静默标记（`[SILENT]`、`【静默】`）不推出站，短文本才拦，正常余额提醒照发 |
 | `help-me-to-ask.skip-group-sessions` | dsh-help-me-to-ask index.js | 群会话跳过提问引导（群聊里没有卡片可点，会卡住整轮） |
+| `qqbot.persist-session-on-reuse` | @tencent-connect/dsh-qqbot lib | 复用已有会话时把映射写回 `model-prefs.json`，避免每次 QQ 消息都新建会话 |
 | `remember.skip-group-sessions` | dsh-remember lib/index.js | 跨会话记忆提炼跳过 QQ 群会话（群里的闲聊与打探不进长期记忆，由本插件的 T0–T3 归档负责） |
 
 写前备份 `<文件>.bak-housekeeper`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里。
@@ -99,7 +105,10 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
     "summaryTokenLimit": 1200,
     "phase2SuccessCooldownSeconds": 21600,
     "phase1MaxPerCycle": 2
-  }
+  },
+  "notifyEnabled": true,
+  "notifyOwnerOpenid": "<接收人私聊 openid>",
+  "notifyMaxChars": 1500
 }
 ```
 
@@ -114,6 +123,9 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 - `groupPendingGraceDays`（默认 15）：被踢/自退后保留会话的天数，到期仍未回群才归档删除。
 - `pendingProbeHours`（默认 6）：待定期间每隔多少小时复探一次（否则 15 天里每轮都打 API）。
 - `rememberOverrides`（默认见上）：给 dsh-remember 的参数守护表，空对象 `{}` 表示不守护。
+- `notifyEnabled`（默认 true）：调度轮结束后是否自动把结果发 QQ。
+- `notifyOwnerOpenid`（默认空）：接收通知的私聊 openid，**必须自己填**，留空则不发送。
+- `notifyMaxChars`（默认 1500）：单条通知最大字数，超出截断。
 
 ## dsh-remember 参数守护
 
@@ -171,10 +183,27 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 `imageCleanAll` 设成 `true`。清理结果写进插件日志，并在 `/status` 的 `images` 字段里给出
 `dirs / count / bytes` 现状。
 
+## 主动通知（调度轮自动发 QQ）
+
+宿主的定时任务（schedule）会在会话里注入一条带 `[SCHEDULE REMINDER BATCH]` 标记的消息，本插件监听 `session/event` 识别这种轮次：
+
+1. `agent/inbox/spliced` 里出现该标记 → 给这个会话记一笔「调度轮」
+2. 收集本轮 `assistant/message` 的文本
+3. `turn/end` 时取最后一条发出（最后一条过短时补上倒数第二条），然后清标记
+
+约定与边界：
+
+- 只转发调度轮，普通聊天不转发（没有标记，也就不存在误发）。
+- 输出里带 `[SILENT]` 或 `【静默】` 时**不发**——例如余额充足时的巡检就该安静。
+- 调度轮出错且没有输出时，发一条「定时任务执行出错：<code>: <message>」。
+- 配置了 `notifyOwnerOpenid` 才会发送；发送失败只记日志，不影响归档。
+- 也可以手动调 `POST /api/memory-archivist/notify`，body 是 `{"text":"..."}`，用于「这条结论也要让他看到」的兜底。
+
 ## 路由
 
-- `GET  /api/memory-archivist/status` —— 配置、最近一次巡检、群列表、补丁状态、实际路径
+- `GET  /api/memory-archivist/status` —— 配置、最近一次巡检、群列表、补丁状态、实际路径、通知开关
 - `POST /api/memory-archivist/sweep` —— 立刻巡检一次
+- `POST /api/memory-archivist/notify` —— 手动发一条 QQ 通知，body：`{"text":"要发的内容"}`
 
 ## 日志
 
