@@ -19,6 +19,7 @@ QQ 群会话「被解散 / 被踢 / 自己退群」时的自动归档，以及�
 > 另有一处**可选**依赖：`dsh-plugin-session-cleaner` —— 没有 `sessionCleaner` 服务时只归档、不删会话。
 
 > **重启功能要填一个「主人 openid」**：装好后点右下角小鲸鱼 → 卡片底部「主人 openid」→ 先在 QQ 私聊里给机器人发一句话，再点「识别最近私聊」，点一条填进去保存即可。也可以自己打开 `<QQ_DATA_DIR>/model-prefs.json`，找 `qqbot:<appId>:c2c:<openid>` 键里最后那段。不填只影响 QQ 通知与「在 QQ 里说重启」，其他功能照常。
+> **只支持官方 QQ 机器人**：openid 必须是官方 QQ bot 平台下发的私聊 openid；个人 QQ 号、NTQQ/NapCat 等第三方协议端的 openid 不适用。
 
 ## 它解决什么
 
@@ -284,7 +285,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 
 存储：`~/.dsh-housekeeper/restart-schedule.json`，字段 `{enabled, mode, at, weekday, updatedAt, lastFiredAt}`。`at` 是 `HH:MM` 本地时间。
 
-触发：到点由 scheduler 调 `restart({force:true, reason:"schedule"})`——**定时是你自己定的，所以不因为「正好有任务在跑」而跳过**；如果当时确实在写东西，重启会打断它。
+触发：到点由 scheduler 调 `restart({force:true, reason:"schedule", ticket})`——**定时是你自己定的，所以不因为「正好有任务在跑」而跳过**；如果当时确实在写东西，重启会打断它。0.5.11 起 scheduler 自己先签票（`issueTicket('schedule')`）再走接口；0.5.11 之前漏了签票，会被接口以 `needs-ticket` 拒绝（见 `memory-archivist.log` 的「定时重启未受理」）。
 
 错过怎么办：应用关着或电脑休眠时到点的，不会补跑；下次启动重新 arm，按当前时间算下一次。`lastFiredAt` 只记录最后一次真正触发的时间。
 
@@ -331,7 +332,15 @@ DSH 的权限档是「一个下拉绑两个开关」：沙箱模式 + 审批策�
 - `POST /restart` 和 `POST /shutdown` **必须带一次性票据**，请求头 `x-housekeeper-ticket` 或 body 里的 `ticket`；没有票、票过期、票用过了，一律 403 `needs-ticket`。
 - 票只有三处能签：`restart_dsh` 审批通过后（kind=approval）、右下角按钮点下去时（kind=ui）、定时重启到点自己签（kind=schedule）。
 - 票只存内存（`lib/restart/ticket.js`），60 秒过期、用一次就作废、进程重启即清空——不留长期后门。
-- 界面按钮先 `POST /api/housekeeper/restart/ui-ticket` 换票；这个换票口校验浏览器同源（`Origin`/`Referer` 必须指向本机回环地址，`Sec-Fetch-Site` 不能是 `cross-site`）。
+- 界面按钮先 `POST /api/housekeeper/restart/ui-ticket` 换票；这个换票口校验来源像浏览器（0.5.9 起）：
+  - 有 `Origin`/`Referer` 且指向本机回环地址 → 放行；`Sec-Fetch-Site: cross-site` 一律拒；
+  - Electron 渲染进程发同源 POST 时常常既没 `Origin` 也没 `Referer`（被 no-referrer 挡了），此时认浏览器自带的 `Sec-Fetch-Site: same-origin`/`same-site` + `Sec-Fetch-Mode`；
+  - 页面是自定义协议、`Origin: null` 时同样认 `Sec-Fetch-Mode`；
+  - **DSH 桌面端实测（2026-12-08）会把 `Origin`/`Referer`/`Sec-Fetch-Site`/`Sec-Fetch-Dest` 全剥掉，只剩 `Sec-Fetch-Mode: cors`**（日志：`origin=- referer=- sec-fetch-site=- sec-fetch-mode=cors`），所以 0.5.10 起「只要有 `Sec-Fetch-Mode` 就放行」；
+  - Node 里的 `fetch`/curl 不带任何 `Sec-Fetch-*`，仍然拿不到票。
+
+> 说明：本机同权限，这道闸挡的是「随手 POST」，挡不住刻意伪造请求头。真要知道谁取过票，看日志里的来源头指纹。
+  - 每次取票成功或被拒都会往日志写一行 `界面取票：origin=… referer=… sec-fetch-site=…`，排查「按钮点不动」先看这行。
 
 顺带说明命令行兜底：`node lib/restart-cli.mjs` 拿不到票，接口会回 403，它就自动改成直接结束主进程再拉起（硬重启）。这是有意的——命令行是手动兜底，不该依赖插件状态机；界面里点小鲸鱼才是常态。
 
@@ -369,7 +378,7 @@ DSH 的权限档是「一个下拉绑两个开关」：沙箱模式 + 审批策�
 
 - `GET  /api/housekeeper/restart/status` —— 状态机 + 定时 + 上次结果
 - `POST /api/housekeeper/restart` —— 重启，body：`{"force":false,"waitIdle":false,"ticket":"<票>"}`；无票 403 / 202 受理 / 409 有活跃任务
-- `POST /api/housekeeper/restart/ui-ticket` —— 界面按钮换票，只接受本机同源请求，返回 `{"ok":true,"ticket":"…","expiresIn":60}`
+- `POST /api/housekeeper/restart/ui-ticket` —— 界面按钮换票，只接受页面 JS 发起的请求（见上节判定），返回 `{"ok":true,"ticket":"…","expiresIn":60}`
 - `POST /api/housekeeper/shutdown` —— 只关闭（要票）
 - `GET  /api/housekeeper/schedule` —— 定时配置 + `text` + `next`
 - `POST /api/housekeeper/schedule` —— 保存定时：`{"enabled":true,"mode":"daily","at":"04:00","weekday":1}`；`{"enabled":false}` 关闭；`at` 不是 HH:MM 回 400
