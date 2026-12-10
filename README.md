@@ -408,3 +408,25 @@ profile `package.json` 里以 `link:` 引入，并加进 `dsh.profile.bundles`�
 | QQ 数据目录 | 环境变量 `QQ_DATA_DIR`（默认 `~/.dsh-qqbot`） | 读不到 `model-prefs.json`，判不出哪条会话是群/私聊，归档与来源闸都会跳过 |
 
 `restart_dsh` 只认**主人私聊**：它的 openid 就是 `notifyOwnerOpenid`，没填就等于这个工具关着。
+
+## 卸载与清理
+
+本插件没有卸载钩子（`link:` 本地安装也不会触发）。卸载后留下的东西和清理方式：
+
+- 重启/定时状态：`~/.dsh-housekeeper/`（`restart-plan.json`、`restart-status.json`、`restart-schedule.json`、`restart-helper.vbs`），可删；
+- 记忆库与群归档：`~/.memory/` 与 `~/.memory/raw/sessions/` —— 用户数据，建议保留；要删请先确认；
+- profile 登记（`package.json` 的 `dependencies`/`bundles`）、`node_modules` junction、插件源码目录：手动删。
+
+插件自带预览/清理脚本（在插件目录下运行）：
+
+```powershell
+node scripts/uninstall-cleanup.mjs                           # 预览：只列会清什么
+node scripts/uninstall-cleanup.mjs --yes                     # 执行：删重启状态目录 + 插件日志
+node scripts/uninstall-cleanup.mjs --yes --restore-patches   # 同时把 .bak-housekeeper 备份还原回第三方插件
+```
+
+- `--yes` 会删重启状态目录和 `~/.dsh-qqbot/memory-archivist.log`；
+- `--restore-patches` 把补丁自愈写进第三方插件的改动（QQ 插件 4 处 + dsh-remember 1 处，对应 `.bak-housekeeper` 备份）还原成原文，并删掉备份文件。
+
+建议顺序：`npm remove dsh-housekeeper` → 删插件源码目录 → 跑清理脚本（带 `--restore-patches`）→ 重启 DSH。
+QQ 插件若被本插件打过补丁（见「补丁自愈」），用 `--restore-patches` 还原最干净；不还原也行——重装 QQ 插件同样能覆盖，补丁失配只影响对应功能，不会拦启动。
