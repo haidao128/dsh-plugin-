@@ -414,10 +414,11 @@ profile `package.json` 里以 `link:` 引入，并加进 `dsh.profile.bundles`�
 本插件没有卸载钩子（`link:` 本地安装也不会触发）。卸载后留下的东西和清理方式：
 
 - 重启/定时状态：`~/.dsh-housekeeper/`（`restart-plan.json`、`restart-status.json`、`restart-schedule.json`、`restart-helper.vbs`），可删；
+- 插件配置：`<profile>/memory-archivist.json`（含 `notifyOwnerOpenid` 等），清理脚本不删，手动删；
 - 记忆库与群归档：`~/.memory/` 与 `~/.memory/raw/sessions/` —— 用户数据，建议保留；要删请先确认；
 - profile 登记（`package.json` 的 `dependencies`/`bundles`）、`node_modules` junction、插件源码目录：手动删。
 
-插件自带预览/清理脚本（在插件目录下运行）：
+插件自带预览/清理脚本（在插件目录下运行；自动探测 profile 目录，profile 名不是 desktop 也能用）：
 
 ```powershell
 node scripts/uninstall-cleanup.mjs                           # 预览：只列会清什么

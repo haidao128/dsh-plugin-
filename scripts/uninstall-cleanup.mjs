@@ -12,15 +12,36 @@
  * - --restore-patches 把补丁自愈写进第三方插件的改动还原（QQ 插件 config.js/outbound.js 等 5 处）。
  * - 记忆库（~/.memory）与群会话归档是用户数据，本脚本不删，只提示位置。
  * - profile 登记与插件源码目录留给手动删除（命令会打印）。
+ * - profile 目录自动探测（DSH_PROFILE_DIR → 带 cordis.patch.yml 的 profile → desktop），
+ *   别人的 profile 名不是 desktop 也能找对路径；插件配置 memory-archivist.json 会单独提示。
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 
 const HOME = os.homedir()
+
+/** 与运行时一致：优先 DSH_PROFILE_DIR，否则找带 cordis.patch.yml 的 profile，最后退回 desktop */
+function resolveProfileDir() {
+  if (process.env.DSH_PROFILE_DIR) return process.env.DSH_PROFILE_DIR
+  const base = path.join(HOME, '.dsh', 'profiles')
+  try {
+    const dirs = fs.readdirSync(base, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => path.join(base, d.name))
+    return dirs.find((d) => fs.existsSync(path.join(d, 'cordis.patch.yml')))
+      || dirs.find((d) => path.basename(d) === 'desktop')
+      || path.join(base, 'desktop')
+  } catch {
+    return path.join(base, 'desktop')
+  }
+}
+
+const PROFILE_DIR = resolveProfileDir()
 const STATE_DIR = process.env.HOUSEKEEPER_RESTART_DIR || path.join(HOME, '.dsh-housekeeper')
-const PROFILE_PKG = path.join(HOME, '.dsh', 'profiles', 'desktop', 'package.json')
-const NODE_MODULES = path.join(HOME, '.dsh', 'profiles', 'desktop', 'node_modules')
+const PROFILE_PKG = path.join(PROFILE_DIR, 'package.json')
+const NODE_MODULES = path.join(PROFILE_DIR, 'node_modules')
+const ARCHIVE_CONFIG = path.join(PROFILE_DIR, 'memory-archivist.json')
 const PLUGIN_DIR = path.join(HOME, '.dsh', 'plugins', 'dsh-housekeeper')
 const MEMORY_DIR = path.join(HOME, '.memory')
 const LOG_FILE = path.join(HOME, '.dsh-qqbot', 'memory-archivist.log')
@@ -145,6 +166,7 @@ console.log('1) profile 登记：' + PROFILE_PKG)
 console.log('   dependencies.dsh-housekeeper=' + (inDeps ? '存在（删掉）' : '无') + '，bundles 里' + (inBundles ? '存在' : '无'))
 console.log('2) node_modules junction：' + path.join(NODE_MODULES, 'dsh-housekeeper'))
 console.log('3) 插件源码目录：' + PLUGIN_DIR)
-console.log('4) 建议顺序：npm remove dsh-housekeeper → 删源码目录 → 跑清理脚本 → 重启 DSH')
+console.log('4) 插件配置（含通知 openid，脚本不删）：' + ARCHIVE_CONFIG + (fs.existsSync(ARCHIVE_CONFIG) ? '（存在，手动删）' : '（不存在）'))
+console.log('5) 建议顺序：npm remove dsh-housekeeper → 删源码目录 → 跑清理脚本 → 重启 DSH')
 console.log('')
 console.log('完成' + (yes ? '' : '（预览模式，未做任何修改）'))
