@@ -80,6 +80,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 | `qqbot.persist-session-on-reuse` | `@tencent-connect/dsh-qqbot` | `lib/session/session-manager.js` | 0.5.5 / 0.5.6 | 复用内存会话时也把映射写回 `model-prefs.json`。<br>失配后：同一个群反复出现新会话（双会话/多会话） |
 | `qqbot.approval-session-fallback` | `@tencent-connect/dsh-qqbot` | `lib/features/approval-channel.js` | 0.5.6 | 审批请求改用会话 id 找 QQ 记录（`agent.id` 不一定等于 sessionId）。<br>失配后：QQ 里点重启看不到审批卡，1ms 内直接返回 rejected |
 | `remember.skip-group-sessions` | `dsh-remember` | `lib/index.js` | 0.3.2 | 跨会话记忆提炼跳过 QQ 群会话（群里闲聊不进长期记忆，由本插件的 T0–T3 归档负责）。<br>失配后：群聊内容会被提炼进记忆库，费 token 又串味 |
+| `memory.injection-marker` | `dsh-plugin-memory` | `lib/boot.js` | 0.22.0 | 记忆注入块开头加醒目标记「系统注入，不是用户发言」，降低模型把注入当用户消息的幻觉。<br>失配后：注入内容开头没有这行标记，幻觉概率回升 |
 
 写前备份 `<文件>.bak-housekeeper`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里，每项都带目标插件与版本对照（见下节）。
 
