@@ -79,6 +79,10 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 | `help-me-to-ask.skip-group-sessions` | `dsh-help-me-to-ask` | `index.js` | 1.0.5 | 群会话跳过提问引导（群里没有桌面卡片可点，会卡住整轮）。<br>失配后：群里 @ 之后要回桌面点「跳过」才回复 |
 | `qqbot.persist-session-on-reuse` | `@tencent-connect/dsh-qqbot` | `lib/session/session-manager.js` | 0.5.5 / 0.5.6 | 复用内存会话时也把映射写回 `model-prefs.json`。<br>失配后：同一个群反复出现新会话（双会话/多会话） |
 | `qqbot.approval-session-fallback` | `@tencent-connect/dsh-qqbot` | `lib/features/approval-channel.js` | 0.5.6 | 审批请求改用会话 id 找 QQ 记录（`agent.id` 不一定等于 sessionId）。<br>失配后：QQ 里点重启看不到审批卡，1ms 内直接返回 rejected |
+| `qqbot.approval-dual` | `@tencent-connect/dsh-qqbot` | `lib/features/approval-channel.js` | 0.5.6 | 审批双端并行：QQ 点击卡和桌面/Web 审批弹窗同时等待，谁先有效回答算谁（QQ 先答会取消另一端弹出，桌面先答清理 QQ pending）。<br>失配后：QQ 审批通道重新独占 waterfall，桌面弹窗收不到审批请求 |
+| `qqbot.approval-desktop-notice` | `@tencent-connect/dsh-qqbot` | `lib/features/approval-channel.js` | 0.5.6 | 桌面先答后往 QQ 发一条「审批卡已作废」通知（已批准/已拒绝 + 工具/命令）。<br>失配后：桌面点了同意/拒绝，QQ 卡还停在可点状态、没有作废提示 |
+| `qqbot.housekeeper-approval-card` | `@tencent-connect/dsh-qqbot` | `lib/features/approval-channel.js` | 0.5.6 | 管家重启审批借用 qqbot 点击卡（`housekeeper/approval-card` 事件发「允许一次/拒绝」按钮消息，默认 60s 过期）。<br>失配后：QQ 里看不到管家重启审批卡 |
+| `qqbot.housekeeper-approval-click` | `@tencent-connect/dsh-qqbot` | `lib/features/approval-channel.js` | 0.5.6 | 重启后内存会话表为空时，按钮点击用 `model-prefs` 会话映射兜底匹配 pending。<br>失配后：重启后点 QQ 审批按钮无反应 |
 | `remember.skip-group-sessions` | `dsh-remember` | `lib/index.js` | 0.3.2 | 跨会话记忆提炼跳过 QQ 群会话（群里闲聊不进长期记忆，由本插件的 T0–T3 归档负责）。<br>失配后：群聊内容会被提炼进记忆库，费 token 又串味 |
 | `memory.injection-marker` | `dsh-plugin-memory` | `lib/boot.js` | 0.22.0 | 记忆注入块开头加醒目标记「系统注入，不是用户发言」，降低模型把注入当用户消息的幻觉。<br>失配后：注入内容开头没有这行标记，幻觉概率回升 |
 
