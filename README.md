@@ -1,51 +1,21 @@
 # dsh-housekeeper
 
-> 0.2.0 起由 `dsh-memory-archivist` 改名为 `dsh-housekeeper`：功能不变，配置文件名、API 前缀与内部 id 仍沿用 `memory-archivist` 以保持兼容。
+当前版本 0.6.1。
 
-QQ 群会话「被解散 / 被踢 / 自己退群」时的自动归档，第三方插件补丁的启动自愈，以及审批双端同步（原 guard `approval-sync` 已迁入）。
+QQ 群会话自动归档、第三方插件补丁自愈、审批双端同步，以及调度轮通知、重启/定时重启、dsh-remember 参数守护与生图清理。
 
-被踢只是「先离开」，会话保留 15 天：期间拉回去就原地复活，到期还没回群才落盘归档并删除。
+包名是 `dsh-housekeeper`；配置文件名、API 前缀与内部 id 仍沿用 `memory-archivist` 以保持兼容。
 
-0.3.1 起还顺带做「调度轮通知」：定时任务（schedule）触发的那一轮结束后，把结果自动发到配置的 QQ 私聊——不用再让模型或人肉补发。
+## 功能
 
-0.3.2 起静默判定加固：`[SILENT]`、`【静默】` 以及带 markdown/空白的变体都跳过；不止本插件的 notify，`dsh-qqbot` 自己的出站也会被补丁拦住。
-
-0.6.0 起接管**审批双端同步**：原 `dsh-agent-guard` 的 `approval-sync` 核心 hook 迁入本插件（启动时通过 `typertGateway` / `approval` 服务安装），负责「QQ 先答时取消桌面端审批卡、桌面先答时通知 QQ 作废」的双端一致性；与 `qqbot.approval-dual` / `qqbot.approval-desktop-notice` 补丁配合工作。
-
-> **针对 `@tencent-connect/dsh-qqbot` 与 `dsh-plugin-memory` 优化**
->
-> - 群会话映射直接读 `dsh-qqbot` 的 `model-prefs.json`（`qqbot:<appId>:group:<group_openid>`），探测复用它的 access_token 打 `GET /v2/groups/{openid}/info`；
-> - 归档产物完全按 `dsh-plugin-memory` 的目录协议落盘（`raw/sessions/`、`groups/`、`log.md`，群页按 frontmatter 的 `group_openid` 索引）。
->
-> 两个宿主插件都不装时本插件不报错、只是没东西可归档（会记一条 `no group sessions`）。
-> 另有一处**可选**依赖：`dsh-plugin-session-cleaner` —— 没有 `sessionCleaner` 服务时只归档、不删会话。
-
-> **重启功能要填一个「主人 openid」**：装好后点右下角小鲸鱼 → 卡片底部「主人 openid」→ 先在 QQ 私聊里给机器人发一句话，再点「识别最近私聊」，点一条填进去保存即可。也可以自己打开 `<QQ_DATA_DIR>/model-prefs.json`，找 `qqbot:<appId>:c2c:<openid>` 键里最后那段。不填只影响 QQ 通知与「在 QQ 里说重启」，其他功能照常。
-> **只支持官方 QQ 机器人**：openid 必须是官方 QQ bot 平台下发的私聊 openid；个人 QQ 号、NTQQ/NapCat 等第三方协议端的 openid 不适用。
-
-## 它解决什么
-
-QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），所以靠事件监听必然漏。
-本插件每 N 分钟用 `GET /v2/groups/{openid}/info` 探测所有已绑定群，按结果分三条路：
-
-**① 群还在（200）** → 不动。如果它之前被标过「待定」，说明又被拉回去了：清掉标记，**原会话继续用**。
-
-**② 被踢 / 自己退群（11293「鉴权失败，机器人非群成员」）** → **会话不删**：
-
-1. 读会话全文落 T0（`<记忆库>/raw/sessions/<日期>-<群8位>-<会话8位>.md`）
-2. 在 `group-pending.json` 记下 `since`，进入「待定」
-3. 宽限期（默认 **15 天**）内每隔几小时才复探一次，不反复打扰 API、不删会话
-4. 过期仍未回群 → 转 ③ 的归档流程
-5. 期间又被拉回群 → 看到 200 就取消待定，原会话继续用，上下文、映射都不丢
-
-**③ 群解散 / 注销（11255「用户/群已注销」）** → 群已经没了，立刻收尾：
-
-1. T0 原文落盘
-2. 群页「历史」追加 T1 明细（群页按 frontmatter 的 `group_openid` 找，不靠文件名）
-3. 调 `sessionCleaner` 删掉会话
-4. 清掉 `model-prefs.json` 里的对应键
-
-任一步失败 → 保留会话，只记日志。**宁可留会话，也不静默丢记录。**
+- **群会话归档**：探测群被解散 / 被踢 / 自己退群；被踢先保留 15 天，期间拉回群会原地恢复，到期才落 T0 原文、写群页并删会话；解散则立即归档。任何一步失败都保留会话，只记日志。
+- **调度轮通知**：定时任务（schedule）触发的那一轮结束后，把结果自动发到配置的 QQ 私聊；`[SILENT]` / `【静默】` 及变体不发送。
+- **补丁自愈**：对没有对外钩子的第三方插件补丁做启动检查（幂等，失配只记日志不拦启动），并校验目标插件版本。
+- **审批双端同步**：QQ 先答时取消桌面端审批卡，桌面先答时通知 QQ 作废。
+- **dsh-remember 参数守护**：巡检时补回被抹掉的参数键。
+- **生图清理**：按时间、数量和总体积清理自动命名的生图文件。
+- **重启开关与定时重启**：右下角小鲸鱼卡片、命令行兜底、QQ 审批卡和定时重启。
+- **T0 原文过期清理**：`raw/sessions/` 按保留天数过期删除并在 `log.md` 留记录。
 
 ## 路径怎么来的（可移植，不写死）
 
@@ -88,7 +58,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 | `remember.skip-group-sessions` | `dsh-remember` | `lib/index.js` | 0.3.2 | 跨会话记忆提炼跳过 QQ 群会话（群里闲聊不进长期记忆，由本插件的 T0–T3 归档负责）。<br>失配后：群聊内容会被提炼进记忆库，费 token 又串味 |
 | `memory.injection-marker` | `dsh-plugin-memory` | `lib/boot.js` | 0.22.0 | 记忆注入块开头加醒目标记「系统注入，不是用户发言」，降低模型把注入当用户消息的幻觉。<br>失配后：注入内容开头没有这行标记，幻觉概率回升 |
 
-写前备份 `<文件>.bak-housekeeper`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里，每项都带目标插件与版本对照（见下节）。
+写前备份 `<文件>.bak-housekeeper`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里，每项都带目标插件与版本对照。
 
 ### 插件升级后，怎么判断补丁还对不对
 
@@ -108,7 +78,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 3. 要修：在 `lib/patches.js` 对应 `ops` 里补一个 `variants` 分支（新版本的锚点 + 同样的替换文本），再把新版本号加进该条的 `verified`。`variants` 就是为「同一处改动、不同版本形态」准备的，老版本分支留着不删；
 4. 改完先拿假 profile 试跑（见本仓库的测试脚本），确认新锚点唯一命中、写回后 marker 校验通过，再重启应用。
 
-**DSH / 目标插件升级后的硬项（2026-12-16 起）**：只看插件 `active` 与 engines 兼容不够——① 逐项核对 `patches`（`versionState` + `status`），手改文件不在 patches 里就查 `.bak-housekeeper` 备份和文件内 marker；② 关键功能真机点一遍，至少跑一次审批双端（桌面弹卡 + QQ 弹卡、桌面先答后 QQ 收到「审批卡已作废」通知）。不能用「插件 active」代替功能验收。
+**DSH / 目标插件升级后的硬项**：只看插件 `active` 与 engines 兼容不够——① 逐项核对 `patches`（`versionState` + `status`），手改文件不在 patches 里就查 `.bak-housekeeper` 备份和文件内 marker；② 关键功能真机点一遍，至少跑一次审批双端（桌面弹卡 + QQ 弹卡、桌面先答后 QQ 收到「审批卡已作废」通知）。不能用「插件 active」代替功能验收。
 
 **为什么只告警不拦启动**：补丁是增强、不是必需。失配最坏是回到插件原行为（比如群里 @ 不响应），DSH 本体和私聊照常 —— 宁可少一个功能，也不能让应用起不来。
 
@@ -187,19 +157,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 
 `<QQ 数据目录>/group-pending.json`（可用 `MEMORY_ARCHIVIST_PENDING` 改）记录被踢但还没到期的群：
 
-```json
-{
-  "816EDEB4E0A44F71076CBF5D3743C890": {
-    "sessionId": "session-…",
-    "key": "qqbot:<appId>:group:816EDEB4…",
-    "since": "2026-12-06T07:06:27.442Z",
-    "t0": "2026-12-06-816EDEB4-515cbe0c.md",
-    "nextProbeAt": "2026-12-06T13:06:27.442Z"
-  }
-}
-```
-
-想立刻结束等待（比如确认群已经不存在），把 `since` 改成 15 天前、`nextProbeAt` 改成过去，下一次巡检就会归档并删会话。
+- 想立刻结束等待（比如确认群已经不存在），把 `since` 改成 15 天前、`nextProbeAt` 改成过去，下一次巡检就会归档并删会话。
 
 ## T0 原文的 30 天过期
 
@@ -276,7 +234,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 
 前端是 `lib/client.js`，单文件 `window.__ModuleLoader__.load(...)` 格式，只 `require("react")`；注册到布局插槽 `shell.overlay`（id `housekeeper-restart`，order 20）。改动它同样要重启应用才生效。
 
-## 设置主人 openid（卡片里直接填，0.5.7）
+## 设置主人 openid（卡片里直接填）
 
 不用手改 json 了：打开右下角小鲸鱼，卡片底部就是「主人 openid」。
 
@@ -301,7 +259,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 
 存储：`~/.dsh-housekeeper/restart-schedule.json`，字段 `{enabled, mode, at, weekday, updatedAt, lastFiredAt}`。`at` 是 `HH:MM` 本地时间。
 
-触发：到点由 scheduler 调 `restart({force:true, reason:"schedule", ticket})`——**定时是你自己定的，所以不因为「正好有任务在跑」而跳过**；如果当时确实在写东西，重启会打断它。0.5.11 起 scheduler 自己先签票（`issueTicket('schedule')`）再走接口；0.5.11 之前漏了签票，会被接口以 `needs-ticket` 拒绝（见 `memory-archivist.log` 的「定时重启未受理」）。
+触发：到点由 scheduler 调 `restart({force:true, reason:"schedule", ticket})`——**定时是你自己定的，所以不因为「正好有任务在跑」而跳过**；如果当时确实在写东西，重启会打断它。scheduler 自己先签票（`issueTicket('schedule')`）再走接口；漏签票会被接口以 `needs-ticket` 拒绝（见 `memory-archivist.log` 的「定时重启未受理」）。
 
 错过怎么办：应用关着或电脑休眠时到点的，不会补跑；下次启动重新 arm，按当前时间算下一次。`lastFiredAt` 只记录最后一次真正触发的时间。
 
@@ -320,7 +278,7 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 
 只在**主人私聊**里生效：工具会拿当前会话去 `model-prefs.json` 里对，只有 `qqbot:<appId>:c2c:<主人 openid>` 这一种会话放行；群聊、别人私聊、桌面本地会话一律直接拒绝，连审批卡都不弹。
 
-### 审批策略：完全权限下也要能弹卡（0.5.5）
+### 审批策略：完全权限下也要能弹卡
 
 DSH 的权限档是「一个下拉绑两个开关」：沙箱模式 + 审批策略。内置的「完全权限」= `danger-full-access` + `never`，也就是**不弹任何审批**——`restart_dsh` 会立刻拿到 `rejected`，卡片根本发不出来。
 
@@ -339,20 +297,20 @@ DSH 的权限档是「一个下拉绑两个开关」：沙箱模式 + 审批策�
 - 内外两个开关本来是分开的（`setSandboxMode` 与 `setApprovalPolicy` 各写各的），只是内置预设把它们打包成一个下拉，所以加一档并不会削弱沙箱。
 - 怎么判断当前是不是 `never`：`restart_dsh` 返回 `decision: "rejected"`、1ms 内返回、QQ 里没有卡片——这就是审批被禁，不是卡片坏了。
 
-## 重启要票：接口不认调用者（0.5.4）
+## 重启要票：接口不认调用者
 
-**为什么有这个**：0.5.3 之前审批只长在 `restart_dsh` 工具上，而 `POST /api/housekeeper/restart` 是个裸接口。模型（或机器上任何进程）只要绕开工具直接 POST 一下，应用就重启了，审批卡等于摆设。2026-12-08 老大就是发现「我没点卡片，它怎么就重启了」。
+**为什么有这个**：审批只长在 `restart_dsh` 工具上时，模型（或机器上任何进程）只要绕开工具直接 POST `/restart` 一下，应用就会重启，审批卡等于摆设。所以重启接口必须带一次性票据。
 
 现在的规则：
 
 - `POST /restart` 和 `POST /shutdown` **必须带一次性票据**，请求头 `x-housekeeper-ticket` 或 body 里的 `ticket`；没有票、票过期、票用过了，一律 403 `needs-ticket`。
 - 票只有三处能签：`restart_dsh` 审批通过后（kind=approval）、右下角按钮点下去时（kind=ui）、定时重启到点自己签（kind=schedule）。
 - 票只存内存（`lib/restart/ticket.js`），60 秒过期、用一次就作废、进程重启即清空——不留长期后门。
-- 界面按钮先 `POST /api/housekeeper/restart/ui-ticket` 换票；这个换票口校验来源像浏览器（0.5.9 起）：
+- 界面按钮先 `POST /api/housekeeper/restart/ui-ticket` 换票；这个换票口校验来源像浏览器：
   - 有 `Origin`/`Referer` 且指向本机回环地址 → 放行；`Sec-Fetch-Site: cross-site` 一律拒；
   - Electron 渲染进程发同源 POST 时常常既没 `Origin` 也没 `Referer`（被 no-referrer 挡了），此时认浏览器自带的 `Sec-Fetch-Site: same-origin`/`same-site` + `Sec-Fetch-Mode`；
   - 页面是自定义协议、`Origin: null` 时同样认 `Sec-Fetch-Mode`；
-  - **DSH 桌面端实测（2026-12-08）会把 `Origin`/`Referer`/`Sec-Fetch-Site`/`Sec-Fetch-Dest` 全剥掉，只剩 `Sec-Fetch-Mode: cors`**（日志：`origin=- referer=- sec-fetch-site=- sec-fetch-mode=cors`），所以 0.5.10 起「只要有 `Sec-Fetch-Mode` 就放行」；
+  - **DSH 桌面端实测会把 `Origin`/`Referer`/`Sec-Fetch-Site`/`Sec-Fetch-Dest` 全剥掉，只剩 `Sec-Fetch-Mode: cors`**（日志：`origin=- referer=- sec-fetch-site=- sec-fetch-mode=cors`），所以只要有 `Sec-Fetch-Mode` 就放行；
   - Node 里的 `fetch`/curl 不带任何 `Sec-Fetch-*`，仍然拿不到票。
 
 > 说明：本机同权限，这道闸挡的是「随手 POST」，挡不住刻意伪造请求头。真要知道谁取过票，看日志里的来源头指纹。
@@ -394,7 +352,7 @@ DSH 的权限档是「一个下拉绑两个开关」：沙箱模式 + 审批策�
 
 - `GET  /api/housekeeper/restart/status` —— 状态机 + 定时 + 上次结果
 - `POST /api/housekeeper/restart` —— 重启，body：`{"force":false,"waitIdle":false,"ticket":"<票>"}`；无票 403 / 202 受理 / 409 有活跃任务
-- `POST /api/housekeeper/restart/ui-ticket` —— 界面按钮换票，只接受页面 JS 发起的请求（见上节判定），返回 `{"ok":true,"ticket":"…","expiresIn":60}`
+- `POST /api/housekeeper/restart/ui-ticket` —— 界面按钮换票，只接受页面 JS 发起的请求，返回 `{"ok":true,"ticket":"…","expiresIn":60}`
 - `POST /api/housekeeper/shutdown` —— 只关闭（要票）
 - `GET  /api/housekeeper/schedule` —— 定时配置 + `text` + `next`
 - `POST /api/housekeeper/schedule` —— 保存定时：`{"enabled":true,"mode":"daily","at":"04:00","weekday":1}`；`{"enabled":false}` 关闭；`at` 不是 HH:MM 回 400
@@ -427,23 +385,32 @@ profile `package.json` 里以 `link:` 引入，并加进 `dsh.profile.bundles`�
 
 ## 卸载与清理
 
-本插件没有卸载钩子（`link:` 本地安装也不会触发）。卸载后留下的东西和清理方式：
+**当前 DSH 0.3.0-rc.2 没有插件卸载回调。** DSH 的 `removeBundle` 会先停止 bundle 插件、执行 `pnpm remove` 并刷新 profile；停止插件时 Cordis 只回收它注册的 effect，**不会调用插件定义的清理逻辑，也不会删除 profile 之外的数据目录**。本插件的重启状态在 `~/.dsh-housekeeper/`、配置在 `<profile>/memory-archivist.json`、日志在 `<QQ 数据目录>/memory-archivist.log`，本地 `link:` 安装时源码目录还在 `$DSH_HOME/plugins/dsh-housekeeper`（或安装位置）；这些都必须另行清理，所以现在做不到「在 DSH 里点卸载就自动清干净」。
 
-- 重启/定时状态：`~/.dsh-housekeeper/`（`restart-plan.json`、`restart-status.json`、`restart-schedule.json`、`restart-helper.vbs`），可删；
-- 插件配置：`<profile>/memory-archivist.json`（含 `notifyOwnerOpenid` 等），清理脚本不删，手动删；
-- 记忆库与群归档：`~/.memory/` 与 `~/.memory/raw/sessions/` —— 用户数据，建议保留；要删请先确认；
-- profile 登记（`package.json` 的 `dependencies`/`bundles`）、`node_modules` junction、插件源码目录：手动删。
-
-插件自带预览/清理脚本（在插件目录下运行；自动探测 profile 目录，profile 名不是 desktop 也能用）：
+先运行自带清理脚本，再做 DSH 侧移除：
 
 ```powershell
-node scripts/uninstall-cleanup.mjs                           # 预览：只列会清什么
-node scripts/uninstall-cleanup.mjs --yes                     # 执行：删重启状态目录 + 插件日志
-node scripts/uninstall-cleanup.mjs --yes --restore-patches   # 同时把 .bak-housekeeper 备份还原回第三方插件
+# 插件目录：link 安装是 $DSH_HOME\plugins\dsh-housekeeper，
+#           npm 安装是 node_modules\dsh-housekeeper
+
+# 1) 预览：只列会清什么，不删任何东西
+node <插件目录>\scripts\uninstall-cleanup.mjs
+
+# 2) 执行：清重启状态目录 + 插件日志 + 插件配置，并清理 profile 的
+#    dependencies/bundles 登记与 node_modules 入口
+node <插件目录>\scripts\uninstall-cleanup.mjs --yes
+
+# 保留状态目录/日志/插件配置，只清登记与入口
+node <插件目录>\scripts\uninstall-cleanup.mjs --yes --keep-data
+
+# 多 profile 指定 / 同时还原第三方插件补丁备份
+node <插件目录>\scripts\uninstall-cleanup.mjs --yes --profile publish --restore-patches
 ```
 
-- `--yes` 会删重启状态目录和 `~/.dsh-qqbot/memory-archivist.log`；
-- `--restore-patches` 把补丁自愈写进第三方插件的改动（QQ 插件 4 处 + dsh-remember 1 处，对应 `.bak-housekeeper` 备份）还原成原文，并删掉备份文件。
+- `--yes` 会清：重启/定时状态目录 `~/.dsh-housekeeper/`、日志 `~/.dsh-qqbot/memory-archivist.log`、插件配置 `<profile>/memory-archivist.json`、profile 的 `dependencies`/`bundles` 登记、`node_modules` 里的 `dsh-housekeeper` 入口（junction 只删链接，实际目录才递归删）；
+- `--keep-data` 保留上述状态目录/日志/插件配置，只清登记与入口；
+- `--profile <name|路径>` 指定 profile（`DSH_PROFILE_DIR` 优先）；不指定时自动选择登记了 housekeeper 的 profile，多候选时选 desktop，仍无法判断会报错；
+- `--restore-patches` 把补丁自愈写进第三方插件的改动（对应 `.bak-housekeeper` 备份）还原成原文，并删掉备份文件；
+- 记忆库 `~/.memory/` 与群归档 `~/.memory/raw/sessions/` 是用户数据，脚本不删，建议保留，要删请先确认。
 
-建议顺序：`npm remove dsh-housekeeper` → 删插件源码目录 → 跑清理脚本（带 `--restore-patches`）→ 重启 DSH。
-QQ 插件若被本插件打过补丁（见「补丁自愈」），用 `--restore-patches` 还原最干净；不还原也行——重装 QQ 插件同样能覆盖，补丁失配只影响对应功能，不会拦启动。
+清理顺序：**先跑清理脚本** → 删插件源码目录（脚本自身就在源码目录里，删目录要在脚本结束后做）→ 按所用包管理器刷新 profile 锁文件 → 重启 DSH。脚本已移除 profile 登记与 `node_modules` 入口；若仍想走 DSH 的移除插件流程，也可以先移除再跑清理脚本。QQ 插件若被本插件打过补丁（见「补丁自愈」），用 `--restore-patches` 还原最干净；不还原也行——重装 QQ 插件同样能覆盖，补丁失配只影响对应功能，不会拦启动。
