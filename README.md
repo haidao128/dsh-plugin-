@@ -2,13 +2,15 @@
 
 > 0.2.0 起由 `dsh-memory-archivist` 改名为 `dsh-housekeeper`：功能不变，配置文件名、API 前缀与内部 id 仍沿用 `memory-archivist` 以保持兼容。
 
-QQ 群会话「被解散 / 被踢 / 自己退群」时的自动归档，以及第三方插件补丁的启动自愈。
+QQ 群会话「被解散 / 被踢 / 自己退群」时的自动归档，第三方插件补丁的启动自愈，以及审批双端同步（原 guard `approval-sync` 已迁入）。
 
 被踢只是「先离开」，会话保留 15 天：期间拉回去就原地复活，到期还没回群才落盘归档并删除。
 
 0.3.1 起还顺带做「调度轮通知」：定时任务（schedule）触发的那一轮结束后，把结果自动发到配置的 QQ 私聊——不用再让模型或人肉补发。
 
 0.3.2 起静默判定加固：`[SILENT]`、`【静默】` 以及带 markdown/空白的变体都跳过；不止本插件的 notify，`dsh-qqbot` 自己的出站也会被补丁拦住。
+
+0.6.0 起接管**审批双端同步**：原 `dsh-agent-guard` 的 `approval-sync` 核心 hook 迁入本插件（启动时通过 `typertGateway` / `approval` 服务安装），负责「QQ 先答时取消桌面端审批卡、桌面先答时通知 QQ 作废」的双端一致性；与 `qqbot.approval-dual` / `qqbot.approval-desktop-notice` 补丁配合工作。
 
 > **针对 `@tencent-connect/dsh-qqbot` 与 `dsh-plugin-memory` 优化**
 >
@@ -109,6 +111,13 @@ QQ 解散群**不会**下发事件（只有被踢才推 `GROUP_DEL_ROBOT`），�
 **DSH / 目标插件升级后的硬项（2026-12-16 起）**：只看插件 `active` 与 engines 兼容不够——① 逐项核对 `patches`（`versionState` + `status`），手改文件不在 patches 里就查 `.bak-housekeeper` 备份和文件内 marker；② 关键功能真机点一遍，至少跑一次审批双端（桌面弹卡 + QQ 弹卡、桌面先答后 QQ 收到「审批卡已作废」通知）。不能用「插件 active」代替功能验收。
 
 **为什么只告警不拦启动**：补丁是增强、不是必需。失配最坏是回到插件原行为（比如群里 @ 不响应），DSH 本体和私聊照常 —— 宁可少一个功能，也不能让应用起不来。
+
+### 审批双端同步（原 guard 迁入）
+
+- `lib/approval-sync.js` 在插件启动时通过 `ctx.inject(['typertGateway', 'approval'], ...)` 安装，日志写入 `[housekeeper] approval-sync installed=true`（服务缺失或接口不支持时 `installed=false`，不拦启动）。
+- 包装 `typertGateway.startRemoteEvent` 记录 `pending ↔ request`，再包装 `approval.request`；任一回答结算后若仍有对应 pending，就调用 `cancelRemoteEvent` 让桌面客户端收到 cancel 帧关闭审批卡。
+- 使用独立标记 `__dshHousekeeperApprovalSync`；若检测到旧 guard 包装标记 `__dshGuardApprovalSync` 则跳过重复包装。任何异常只记日志，不影响审批本身的返回值。
+- 依赖 DSH 内部接口 `typertGateway.pendingRemoteEvents` / `cancelRemoteEvent`；DSH 升级后需复核。
 
 ## 配置
 
