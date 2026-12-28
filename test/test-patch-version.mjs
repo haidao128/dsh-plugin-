@@ -20,6 +20,7 @@ function check(name, ok, detail) {
 withVersion('@tencent-connect/dsh-qqbot', '9.9.9')
 withVersion('dsh-help-me-to-ask', '1.0.5')
 withVersion('dsh-remember', '0.3.2')
+withVersion('dsh-plugin-memory', '0.22.4')
 let r = repairPatches(tmp)
 const qq = r.filter((x) => x.plugin === '@tencent-connect/dsh-qqbot')
 check('qqbot 10 条都识别到版本', qq.length === 10, String(qq.length))
@@ -30,6 +31,8 @@ const hta = r.find((x) => x.id === 'help-me-to-ask.skip-group-sessions')
 check('hta verified', hta.versionState === 'verified', JSON.stringify(hta))
 const rem = r.find((x) => x.id === 'remember.skip-group-sessions')
 check('remember verified', rem.versionState === 'verified', JSON.stringify(rem))
+const mem = r.find((x) => x.id === 'memory.injection-marker')
+check('memory 0.22.4 verified', mem.versionState === 'verified', JSON.stringify(mem))
 check('verified 列表带出来', JSON.stringify(qq[0].verified) === '["0.5.5","0.5.6"]', JSON.stringify(qq[0].verified))
 
 // 2. 版本文件读不到 -> unknown（新目录，避开进程内版本缓存）

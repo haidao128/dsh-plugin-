@@ -1,6 +1,6 @@
 # dsh-housekeeper
 
-当前版本 0.6.1。
+当前版本 0.6.2。
 
 QQ 群会话自动归档、第三方插件补丁自愈、审批双端同步，以及调度轮通知、重启/定时重启、dsh-remember 参数守护与生图清理。
 
@@ -56,7 +56,7 @@ QQ 群会话自动归档、第三方插件补丁自愈、审批双端同步，�
 | `qqbot.housekeeper-approval-card` | `@tencent-connect/dsh-qqbot` | `lib/features/approval-channel.js` | 0.5.6 | 管家重启审批借用 qqbot 点击卡（`housekeeper/approval-card` 事件发「允许一次/拒绝」按钮消息，默认 60s 过期）。<br>失配后：QQ 里看不到管家重启审批卡 |
 | `qqbot.housekeeper-approval-click` | `@tencent-connect/dsh-qqbot` | `lib/features/approval-channel.js` | 0.5.6 | 重启后内存会话表为空时，按钮点击用 `model-prefs` 会话映射兜底匹配 pending。<br>失配后：重启后点 QQ 审批按钮无反应 |
 | `remember.skip-group-sessions` | `dsh-remember` | `lib/index.js` | 0.3.2 | 跨会话记忆提炼跳过 QQ 群会话（群里闲聊不进长期记忆，由本插件的 T0–T3 归档负责）。<br>失配后：群聊内容会被提炼进记忆库，费 token 又串味 |
-| `memory.injection-marker` | `dsh-plugin-memory` | `lib/boot.js` | 0.22.0 | 记忆注入块开头加醒目标记「系统注入，不是用户发言」，降低模型把注入当用户消息的幻觉。<br>失配后：注入内容开头没有这行标记，幻觉概率回升 |
+| `memory.injection-marker` | `dsh-plugin-memory` | `lib/boot.js` | 0.22.0 / 0.22.1 / 0.22.4 | 记忆注入块开头加醒目标记「系统注入，不是用户发言」，降低模型把注入当用户消息的幻觉。<br>失配后：注入内容开头没有这行标记，幻觉概率回升 |
 
 写前备份 `<文件>.bak-housekeeper`。结果在 `GET /api/memory-archivist/status` 的 `patches` 字段里，每项都带目标插件与版本对照。
 
